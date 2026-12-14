@@ -153,6 +153,11 @@ sort_first = [
     "project.scripts",
 ]
 trailing_comma_inline_array = true
+{% if include_precommit %}
+
+[tool.yamlfix]
+line_length = 120
+{% endif %}
 {% if include_docs %}
 
 [tool.uv]
