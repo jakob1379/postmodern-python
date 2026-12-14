@@ -207,6 +207,7 @@ def test_precommit_toggle(copie, base_answers):
     assert "" not in dev_dependency_block(pyproject)
     assert_not_in_iterable("complexipy", dev_group)
     assert_not_in_iterable("skylos", dev_group)
+    assert "yamlfix" not in config["tool"]
 
 
 def test_commitizen_toggle(copie, base_answers):
@@ -536,3 +537,18 @@ def test_optional_features_combination(
         assert any(dep.startswith("zensical") for dep in dev_group)
     else:
         assert not any(dep.startswith("zensical") for dep in dev_group)
+
+
+def test_yamlfix_does_not_fold_generated_workflows(copie, base_answers):
+    answers = dict(base_answers)
+    answers["include_precommit"] = True
+
+    result = copie.copy(extra_answers=answers)
+    assert result.exception is None and result.project_dir is not None
+
+    project_dir = result.project_dir
+    line_length = read_pyproject(project_dir / "pyproject.toml")["tool"]["yamlfix"]["line_length"]
+    for workflow in (project_dir / ".github").rglob("*.yml"):
+        for line in workflow.read_text().splitlines():
+            assert len(line) <= line_length, f"{workflow.name}: {line}"
+
