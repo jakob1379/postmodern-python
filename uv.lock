@@ -170,15 +170,15 @@ wheels = [
 
 [[package]]
 name = "copier-template-tester"
-version = "3.0.0"
+version = "3.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "copier" },
     { name = "corallium" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b6/07/e6513964aea6a5bb078fabe92525b8fad7c53e074a5175d3529d5b399a5d/copier_template_tester-3.0.0.tar.gz", hash = "sha256:e7488f3f84e08946220ac198ffffc0e2ff7890cb47522235220a44a20f618686", size = 15917, upload-time = "2026-07-27T23:14:33.933Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/41/e1/7c9b57efdc9c1fdd5f1b54a03f75c43ddd0f6c6f2dd2995e0129070a26d1/copier_template_tester-3.0.1.tar.gz", hash = "sha256:2a8fbee16f77c5141e71122ed4c36deb594f4233120aca5e68f3f42e6fd1be9a", size = 17397, upload-time = "2026-12-15T02:29:37.643Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/33/05/3f1d297dab58cc66c71ba36ef0a11b5c125b7f4bbfbe460602c24fcddbbf/copier_template_tester-3.0.0-py3-none-any.whl", hash = "sha256:0674b732fbc9530e0ed6738a36b1747571aef2e7471a534e4809c219b9cb6a82", size = 15825, upload-time = "2026-07-27T23:14:32.667Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/11/7e49014f8eed8f52ebaff59be67425462c8bbaba1b8475e030d34d2c13c1/copier_template_tester-3.0.1-py3-none-any.whl", hash = "sha256:6a6ff2978b63c59e0f8171111b20b61d6eb9b55c0b0ddaea1ff5fb80f1a1d515", size = 15829, upload-time = "2026-12-15T02:29:36.425Z" },
 ]
 
 [[package]]
