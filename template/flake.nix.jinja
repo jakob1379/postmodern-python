@@ -59,14 +59,14 @@
           # Validity only, prettier owns the style. Custom tags (e.g. MkDocs) pass.
           yamllint = {
             enable = true;
-            settings.configData = "{rules: {anchors: enable, key-duplicates: enable}}";
+            settings.configData = "{rules: {anchors: enable, key-duplicates: {forbid-duplicated-merge-keys: true}}}";
           };
 
           # Separate from prettier: --prose-wrap=always folds long `run:` lines
           prettier-yaml = {
             enable = true;
             name = "prettier-yaml";
-            entry = "${pkgs.prettier}/bin/prettier --write";
+            entry = "${pkgs.prettier}/bin/prettier --write --ignore-unknown";
             types = [ "yaml" ];
           };
 
@@ -76,6 +76,7 @@
             name = "betterleaks";
             entry = "${pkgs.betterleaks}/bin/betterleaks git --pre-commit --redact --staged --verbose";
             pass_filenames = false;
+            always_run = true;
           };
 
           # JSON Schema validation for common config files
@@ -166,6 +167,7 @@
               fi
             ''}";
             pass_filenames = false;
+            always_run = true;
             stages = [ "pre-push" ];
           };
 {%- endif %}

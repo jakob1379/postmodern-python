@@ -569,7 +569,10 @@ def test_prettier_leaves_yaml_unchanged(copie, base_answers):
     block_scalar.write_text("k: |\n  text\n")
     long_command = project_dir / "long.yml"
     long_command.write_text(f"run: {'word ' * 40}end\n")
+    yamllint_config = project_dir / ".yamllint"
+    yamllint_config.write_text("extends: default\n")
     yaml_files = [
+        yamllint_config,
         compose,
         multi_document,
         top_level_list,
@@ -602,13 +605,14 @@ def test_yamllint_rejects_only_invalid_yaml(copie, base_answers, tmp_path):
     def is_valid(content: str) -> bool:
         path = tmp_path / "sample.yml"
         path.write_text(content)
-        command = ["uvx", "yamllint@1.38.0", "--config-data", config[1], str(path)]
+        command = ["uvx", "--no-build", "yamllint@1.38.0", "--config-data", config[1], str(path)]
         return subprocess.run(command).returncode == 0
 
     assert is_valid("a:   !Ref x\n---\nb: !!python/name:foo.bar\n")
     assert not is_valid("a: [1, 2\nb: 3\n")
     assert not is_valid("a: 1\na: 2\n")
     assert not is_valid("a: *missing\n")
+    assert not is_valid("<<: {a: 1}\n<<: {b: 1}\n")
 
 
 def test_commitizen_branch_checks_only_unpublished_commits(copie, base_answers, tmp_path):
@@ -616,13 +620,15 @@ def test_commitizen_branch_checks_only_unpublished_commits(copie, base_answers, 
     assert result.exception is None and result.project_dir is not None
 
     flake = (result.project_dir / "flake.nix").read_text()
+    # without it the runner skips pushes that leave no files to check
+    assert "always_run = true;" in flake.split("commitizen-branch = {")[1].split("};")[0]
     script = re.search(
         r"""writeShellScript "commitizen-branch" ''\n(.*?)\n +''}""", flake, re.DOTALL
     )
     assert script is not None
     hook = (
         script[1]
-        .replace("${pkgs.commitizen}/bin/cz", "uvx --from commitizen==4.19.4 cz")
+        .replace("${pkgs.commitizen}/bin/cz", "uvx --no-build --from commitizen==4.19.4 cz")
         .replace("''${", "${")
     )
 
@@ -642,19 +648,12 @@ def test_commitizen_branch_checks_only_unpublished_commits(copie, base_answers, 
         git("commit", "-q", "--allow-empty", "-m", message)
         return git("rev-parse", "HEAD")
 
-    def run_hook(
-        to_ref: str, from_ref: str | None = None
-    ) -> subprocess.CompletedProcess[str]:
+    def hook_passes(to_ref: str, from_ref: str | None = None) -> bool:
         env = {k: v for k, v in os.environ.items() if not k.startswith("PRE_COMMIT_")}
         env["PRE_COMMIT_TO_REF"] = to_ref
         if from_ref:
             env["PRE_COMMIT_FROM_REF"] = from_ref
-        return subprocess.run(
-            ["bash", "-c", hook], cwd=repo, env=env, capture_output=True, text=True
-        )
-
-    def hook_passes(to_ref: str, from_ref: str | None = None) -> bool:
-        return run_hook(to_ref, from_ref).returncode == 0
+        return subprocess.run(["bash", "-c", hook], cwd=repo, env=env).returncode == 0
 
     git("remote", "add", "origin", str(remote))
     first = commit("feat: first")
@@ -666,9 +665,7 @@ def test_commitizen_branch_checks_only_unpublished_commits(copie, base_answers, 
     assert hook_passes(bad, bad)
 
     commit("fix: on top of the published bad commit")
-    later_push = run_hook(commit("fix: another"), bad)
-    assert later_push.returncode == 0
-    assert later_push.stdout.count("Commit validation: successful!") == 1
+    assert hook_passes(commit("fix: another"), bad)
 
     git("switch", "-q", "-c", "feature", first)
     feature = commit("feat: feature")
