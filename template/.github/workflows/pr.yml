@@ -1,4 +1,3 @@
----
 name: pr
 on:
   pull_request:
@@ -13,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ['3.12', '3.13']
+        python-version: ["3.12", "3.13"]
     steps:
       # Actions are pinned to commit SHAs; tags are mutable. Dependabot bumps them.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -26,8 +25,8 @@ jobs:
       # --locked everywhere: the lockfile is the source of truth, and no step
       # may silently re-resolve or rewrite it.
       - run: uv sync --all-extras --locked # abort if the lockfile changes
-      - run: uv run --locked poe ci:fmt    # check formatting is correct
-      - run: uv run --locked poe ci:lint   # and linting
-      - run: uv run --locked poe ci:deps   # dependency declarations
-      - run: uv run --locked poe check     # typecheck too
-      - run: uv run --locked poe test      # then run your tests!
+      - run: uv run --locked poe ci:fmt # check formatting is correct
+      - run: uv run --locked poe ci:lint # and linting
+      - run: uv run --locked poe ci:deps # dependency declarations
+      - run: uv run --locked poe check # typecheck too
+      - run: uv run --locked poe test # then run your tests!

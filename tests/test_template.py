@@ -100,6 +100,7 @@ def test_default_project_smoke(copie, base_answers):
     assert "gitleaks" not in flake
     assert "toml-sort" not in flake
     assert "codespell" not in flake
+    assert "yamlfix" not in flake
     assert "origin/main" not in flake
     assert r'"^\\.copier-answers\\.yml$"' in flake
     assert r'"^complexipy-snapshot\\.json$"' in flake
@@ -206,7 +207,6 @@ def test_precommit_toggle(copie, base_answers):
     assert "" not in dev_dependency_block(pyproject)
     assert_not_in_iterable("complexipy", dev_group)
     assert_not_in_iterable("skylos", dev_group)
-    assert "yamlfix" not in config["tool"]
 
 
 def test_commitizen_toggle(copie, base_answers):
@@ -540,21 +540,7 @@ def test_optional_features_combination(
         assert not any(dep.startswith("zensical") for dep in dev_group)
 
 
-def test_yamlfix_does_not_fold_generated_workflows(copie, base_answers):
-    answers = dict(base_answers)
-    answers["include_precommit"] = True
-
-    result = copie.copy(extra_answers=answers)
-    assert result.exception is None and result.project_dir is not None
-
-    project_dir = result.project_dir
-    line_length = read_pyproject(project_dir / "pyproject.toml")["tool"]["yamlfix"]["line_length"]
-    for workflow in (project_dir / ".github").rglob("*.yml"):
-        for line in workflow.read_text().splitlines():
-            assert len(line) <= line_length, f"{workflow.name}: {line}"
-
-
-def test_yamlfix_leaves_yaml_unchanged(copie, base_answers):
+def test_prettier_leaves_yaml_unchanged(copie, base_answers):
     answers = dict(base_answers)
     answers.update({"include_precommit": True, "include_dockerfile": True})
 
@@ -564,7 +550,6 @@ def test_yamlfix_leaves_yaml_unchanged(copie, base_answers):
     project_dir = result.project_dir
     compose = project_dir / "docker-compose.yml"
     compose.write_text(
-        "---\n"
         "services:\n"
         "  app:\n"
         "    image: app\n"
@@ -577,19 +562,28 @@ def test_yamlfix_leaves_yaml_unchanged(copie, base_answers):
         "  states:\n"
     )
     multi_document = project_dir / "manifests.yml"
-    multi_document.write_text("---\na: 1\n---\nb: 2\n")
+    multi_document.write_text("# license header\n---\n- b: 1\n---\na:\n  c: 1\n")
     top_level_list = project_dir / "playbook.yml"
-    top_level_list.write_text("---\n- hosts: all\n  tasks: []\n- hosts: db\n  tasks: []\n")
+    top_level_list.write_text("- hosts: all\n  tasks: []\n- hosts: db\n  tasks: []\n")
+    block_scalar = project_dir / "block.yml"
+    block_scalar.write_text("k: |\n  text\n")
+    long_command = project_dir / "long.yml"
+    long_command.write_text(f"run: {'word ' * 40}end\n")
     yaml_files = [
         compose,
         multi_document,
         top_level_list,
+        block_scalar,
+        long_command,
         *(project_dir / ".github").rglob("*.yml"),
     ]
     before = {path: path.read_text() for path in yaml_files}
 
+    flake = (project_dir / "flake.nix").read_text()
+    args = re.search(r'entry = "\$\{pkgs\.prettier\}/bin/prettier (.*?)"', flake)
+    assert args is not None
     subprocess.run(
-        ["uvx", "yamlfix@1.19.1", *map(str, yaml_files)],
+        ["npx", "--yes", "prettier@3.10.3", *args[1].split(), *map(str, yaml_files)],
         cwd=project_dir,
         check=True,
     )

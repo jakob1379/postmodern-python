@@ -143,15 +143,6 @@ testpaths = [
     "tests",
     "src", # so --doctest-modules actually reaches the doctests
 ]
-{%- if include_precommit %}
-
-[tool.yamlfix]
-sequence_style = "keep_style"
-preserve_quotes = true
-comments_min_spaces_from_content = 1
-line_length = 120
-whitelines = 1
-{%- endif %}
 {%- if include_docs %}
 
 [tool.uv]

@@ -61,11 +61,11 @@
             excludes = [ "^docs/.*\\.md$" ];
           };
 
-          # YAML formatting (stricter than check-yaml)
-          yamlfix = {
+          # Separate from prettier: --prose-wrap=always folds long `run:` lines
+          prettier-yaml = {
             enable = true;
-            name = "yamlfix";
-            entry = "${pkgs.yamlfix}/bin/yamlfix";
+            name = "prettier-yaml";
+            entry = "${pkgs.prettier}/bin/prettier --write";
             types = [ "yaml" ];
           };
 
