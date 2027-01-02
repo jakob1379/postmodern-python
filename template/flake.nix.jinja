@@ -26,11 +26,6 @@
           check-merge-conflicts.enable = true;
           check-symlinks.enable = true;
           check-toml.enable = true;
-          check-yaml = {
-            enable = true;
-            # Allow unsafe constructs for flexibility (e.g. MkDocs)
-            args = [ "--unsafe" ];
-          };
           detect-private-keys.enable = true;
           end-of-file-fixer.enable = true;
           fix-byte-order-marker.enable = true;
@@ -59,6 +54,12 @@
             types_or = [ "markdown" "html" "css" "scss" "javascript" "json" ];
             # Skip docs/ markdown - Prettier mangles Zensical admonitions
             excludes = [ "^docs/.*\\.md$" ];
+          };
+
+          # Validity only, prettier owns the style. Custom tags (e.g. MkDocs) pass.
+          yamllint = {
+            enable = true;
+            settings.configData = "{rules: {anchors: enable, key-duplicates: enable}}";
           };
 
           # Separate from prettier: --prose-wrap=always folds long `run:` lines

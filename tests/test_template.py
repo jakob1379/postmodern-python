@@ -591,6 +591,26 @@ def test_prettier_leaves_yaml_unchanged(copie, base_answers):
     assert {path: path.read_text() for path in yaml_files} == before
 
 
+def test_yamllint_rejects_only_invalid_yaml(copie, base_answers, tmp_path):
+    result = copie.copy(extra_answers=base_answers)
+    assert result.exception is None and result.project_dir is not None
+
+    flake = (result.project_dir / "flake.nix").read_text()
+    config = re.search(r'settings\.configData = "(.*?)"', flake)
+    assert config is not None
+
+    def is_valid(content: str) -> bool:
+        path = tmp_path / "sample.yml"
+        path.write_text(content)
+        command = ["uvx", "yamllint@1.38.0", "--config-data", config[1], str(path)]
+        return subprocess.run(command).returncode == 0
+
+    assert is_valid("a:   !Ref x\n---\nb: !!python/name:foo.bar\n")
+    assert not is_valid("a: [1, 2\nb: 3\n")
+    assert not is_valid("a: 1\na: 2\n")
+    assert not is_valid("a: *missing\n")
+
+
 def test_commitizen_branch_checks_only_unpublished_commits(copie, base_answers, tmp_path):
     result = copie.copy(extra_answers=base_answers)
     assert result.exception is None and result.project_dir is not None
