@@ -628,19 +628,33 @@ def test_commitizen_branch_checks_only_unpublished_commits(copie, base_answers, 
         git("commit", "-q", "--allow-empty", "-m", message)
         return git("rev-parse", "HEAD")
 
-    def hook_passes(to_ref: str, from_ref: str | None = None) -> bool:
+    def run_hook(
+        to_ref: str, from_ref: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if not k.startswith("PRE_COMMIT_")}
         env["PRE_COMMIT_TO_REF"] = to_ref
         if from_ref:
             env["PRE_COMMIT_FROM_REF"] = from_ref
-        return subprocess.run(["bash", "-c", hook], cwd=repo, env=env).returncode == 0
+        return subprocess.run(
+            ["bash", "-c", hook], cwd=repo, env=env, capture_output=True, text=True
+        )
+
+    def hook_passes(to_ref: str, from_ref: str | None = None) -> bool:
+        return run_hook(to_ref, from_ref).returncode == 0
 
     git("remote", "add", "origin", str(remote))
     first = commit("feat: first")
     assert hook_passes(first)
-    assert not hook_passes(commit("bad message"))
+    bad = commit("bad message")
+    assert not hook_passes(bad)
     git("push", "-q", "origin", "main")
-    assert hook_passes("main", first)
+    assert hook_passes(bad, first)
+    assert hook_passes(bad, bad)
+
+    commit("fix: on top of the published bad commit")
+    later_push = run_hook(commit("fix: another"), bad)
+    assert later_push.returncode == 0
+    assert later_push.stdout.count("Commit validation: successful!") == 1
 
     git("switch", "-q", "-c", "feature", first)
     feature = commit("feat: feature")
