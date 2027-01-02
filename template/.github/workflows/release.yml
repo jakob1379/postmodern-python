@@ -18,8 +18,8 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          version: "0.12.3"    # the tool that builds what you publish is pinned too
-          enable-cache: false  # a poisoned cache must not reach a release build
+          version: "0.12.3" # the tool that builds what you publish is pinned too
+          enable-cache: false # a poisoned cache must not reach a release build
       - run: uv build
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -29,12 +29,12 @@ jobs:
 
   publish:
     needs: build
-    environment: release       # needed for PyPI OIDC
+    environment: release # needed for PyPI OIDC
     runs-on: ubuntu-latest
     # A job-level block *replaces* the workflow-level one, so restate everything.
     # No contents access: this job only moves the artifact to PyPI.
     permissions:
-      id-token: write          # trusted publishing + PEP 740 attestations
+      id-token: write # trusted publishing + PEP 740 attestations
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -44,11 +44,11 @@ jobs:
 
   # Separate job so publishing never holds write access to the repo.
   sbom:
-    needs: [build, publish]    # don't attach an SBOM to a release that failed
+    needs: [build, publish] # don't attach an SBOM to a release that failed
     runs-on: ubuntu-latest
     permissions:
-      contents: write          # attach the SBOM to the release
-      actions: read            # sbom-action re-downloads its own artifact over the REST API
+      contents: write # attach the SBOM to the release
+      actions: read # sbom-action re-downloads its own artifact over the REST API
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

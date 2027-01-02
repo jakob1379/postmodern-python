@@ -143,23 +143,8 @@ testpaths = [
     "tests",
     "src", # so --doctest-modules actually reaches the doctests
 ]
-
-[tool.tomlsort]
-spaces_indent_inline_array = 4
-sort_first = [
-    "project",
-    "build-system",
-    "dependency-groups",
-    "project.scripts",
-]
-trailing_comma_inline_array = true
-{% if include_precommit %}
-
-[tool.yamlfix]
-line_length = 120
-{% endif %}
-{% if include_docs %}
+{%- if include_docs %}
 
 [tool.uv]
 prerelease = "allow"
-{% endif %}
+{%- endif %}

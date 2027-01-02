@@ -18,6 +18,7 @@
       # .pre-commit-config.yaml (a store symlink) and installs the git hooks.
       pre-commit = git-hooks.lib.${system}.run {
         src = ./.;
+        excludes = [ "^\\.copier-answers\\.yml$" "^complexipy-snapshot\\.json$" ];
         hooks = {
           # Basic file checks
           check-added-large-files.enable = true;
@@ -25,11 +26,6 @@
           check-merge-conflicts.enable = true;
           check-symlinks.enable = true;
           check-toml.enable = true;
-          check-yaml = {
-            enable = true;
-            # Allow unsafe constructs for flexibility (e.g. MkDocs)
-            args = [ "--unsafe" ];
-          };
           detect-private-keys.enable = true;
           end-of-file-fixer.enable = true;
           fix-byte-order-marker.enable = true;
@@ -60,28 +56,18 @@
             excludes = [ "^docs/.*\\.md$" ];
           };
 
-          # Spell checking
-          codespell = {
+          # Validity only, prettier owns the style. Custom tags (e.g. MkDocs) pass.
+          yamllint = {
             enable = true;
-            name = "codespell";
-            entry = "${pkgs.codespell}/bin/codespell --write-changes";
-            types = [ "text" ];
+            settings.configData = "{rules: {anchors: enable, key-duplicates: {forbid-duplicated-merge-keys: true}}}";
           };
 
-          # YAML formatting (stricter than check-yaml)
-          yamlfix = {
+          # Separate from prettier: --prose-wrap=always folds long `run:` lines
+          prettier-yaml = {
             enable = true;
-            name = "yamlfix";
-            entry = "${pkgs.yamlfix}/bin/yamlfix";
+            name = "prettier-yaml";
+            entry = "${pkgs.prettier}/bin/prettier --write --ignore-unknown";
             types = [ "yaml" ];
-          };
-
-          # TOML sorting
-          toml-sort = {
-            enable = true;
-            name = "toml-sort";
-            entry = "${pkgs.toml-sort}/bin/toml-sort --in-place";
-            types = [ "toml" ];
           };
 
           # Secret scanning with Betterleaks, the modern successor to Gitleaks
@@ -90,6 +76,7 @@
             name = "betterleaks";
             entry = "${pkgs.betterleaks}/bin/betterleaks git --pre-commit --redact --staged --verbose";
             pass_filenames = false;
+            always_run = true;
           };
 
           # JSON Schema validation for common config files
@@ -163,8 +150,24 @@
           commitizen-branch = {
             enable = true;
             name = "commitizen check branch";
-            entry = "${pkgs.commitizen}/bin/cz check --rev-range origin/main..HEAD";
+            # Check only commits that no remote has yet. `cz check` takes a single
+            # range, so check commits one by one when the range also holds
+            # published ones, as after merging the main branch.
+            entry = "${pkgs.writeShellScript "commitizen-branch" ''
+              set -eo pipefail
+              range="''${PRE_COMMIT_FROM_REF:+$PRE_COMMIT_FROM_REF..}''${PRE_COMMIT_TO_REF:-HEAD}"
+              all=$(git rev-list "$range")
+              new=$(git rev-list "$range" --not --remotes)
+              if [ -z "$new" ]; then
+                exit 0
+              elif [ "$new" = "$all" ]; then
+                ${pkgs.commitizen}/bin/cz check --rev-range "$range"
+              else
+                echo "$new" | xargs -P4 -I{} ${pkgs.commitizen}/bin/cz check --rev-range "{}^!"
+              fi
+            ''}";
             pass_filenames = false;
+            always_run = true;
             stages = [ "pre-push" ];
           };
 {%- endif %}

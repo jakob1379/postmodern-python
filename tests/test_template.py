@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -74,14 +75,7 @@ def test_default_project_smoke(copie, base_answers):
     scripts = config["project"]["scripts"]
     assert scripts[module] == f"{module}.hello:main"
     assert config["project"]["requires-python"] == ">=3.13"
-    assert config["tool"]["tomlsort"]["sort_first"] == [
-        "project",
-        "build-system",
-        "dependency-groups",
-        "project.scripts",
-    ]
-    assert config["tool"]["tomlsort"]["spaces_indent_inline_array"] == 4
-    assert config["tool"]["tomlsort"]["trailing_comma_inline_array"] is True
+    assert "tomlsort" not in config["tool"]
     assert config["tool"]["deptry"]["known_first_party"] == [module]
     assert config["tool"]["ruff"]["target-version"] == "py313"
     assert config["tool"]["pyrefly"]["python-version"] == "3.13"
@@ -104,6 +98,12 @@ def test_default_project_smoke(copie, base_answers):
     assert "github:cachix/git-hooks.nix" in flake
     assert "${pkgs.betterleaks}/bin/betterleaks" in flake
     assert "gitleaks" not in flake
+    assert "toml-sort" not in flake
+    assert "codespell" not in flake
+    assert "yamlfix" not in flake
+    assert "origin/main" not in flake
+    assert r'"^\\.copier-answers\\.yml$"' in flake
+    assert r'"^complexipy-snapshot\\.json$"' in flake
     assert "uv run --locked skylos src tests --strict --format concise" in flake
     # scoped to the skylos block so commitizen-branch's pre-push stage can't
     # satisfy this by accident
@@ -207,7 +207,6 @@ def test_precommit_toggle(copie, base_answers):
     assert "" not in dev_dependency_block(pyproject)
     assert_not_in_iterable("complexipy", dev_group)
     assert_not_in_iterable("skylos", dev_group)
-    assert "yamlfix" not in config["tool"]
 
 
 def test_commitizen_toggle(copie, base_answers):
@@ -521,6 +520,8 @@ def test_optional_features_combination(
     assert ("git-hooks" in (project_dir / "flake.nix").read_text()) == include_precommit
     assert (project_dir / ".envrc").exists() == include_direnv
 
+    assert not (project_dir / "pyproject.toml").read_text().endswith("\n\n")
+
     # Check dependencies in pyproject.toml
     config = read_pyproject(project_dir / "pyproject.toml")
     dev_group = config["dependency-groups"]["dev"]
@@ -539,16 +540,138 @@ def test_optional_features_combination(
         assert not any(dep.startswith("zensical") for dep in dev_group)
 
 
-def test_yamlfix_does_not_fold_generated_workflows(copie, base_answers):
+def test_prettier_leaves_yaml_unchanged(copie, base_answers):
     answers = dict(base_answers)
-    answers["include_precommit"] = True
+    answers.update({"include_precommit": True, "include_dockerfile": True})
 
     result = copie.copy(extra_answers=answers)
     assert result.exception is None and result.project_dir is not None
 
     project_dir = result.project_dir
-    line_length = read_pyproject(project_dir / "pyproject.toml")["tool"]["yamlfix"]["line_length"]
-    for workflow in (project_dir / ".github").rglob("*.yml"):
-        for line in workflow.read_text().splitlines():
-            assert len(line) <= line_length, f"{workflow.name}: {line}"
+    compose = project_dir / "docker-compose.yml"
+    compose.write_text(
+        "services:\n"
+        "  app:\n"
+        "    image: app\n"
+        "    ports:\n"
+        '      - "2222:22"\n'
+        "    volumes:\n"
+        "      - states:/app/.states\n"
+        "\n"
+        "volumes:\n"
+        "  states:\n"
+    )
+    multi_document = project_dir / "manifests.yml"
+    multi_document.write_text("# license header\n---\n- b: 1\n---\na:\n  c: 1\n")
+    top_level_list = project_dir / "playbook.yml"
+    top_level_list.write_text("- hosts: all\n  tasks: []\n- hosts: db\n  tasks: []\n")
+    block_scalar = project_dir / "block.yml"
+    block_scalar.write_text("k: |\n  text\n")
+    long_command = project_dir / "long.yml"
+    long_command.write_text(f"run: {'word ' * 40}end\n")
+    yamllint_config = project_dir / ".yamllint"
+    yamllint_config.write_text("extends: default\n")
+    yaml_files = [
+        yamllint_config,
+        compose,
+        multi_document,
+        top_level_list,
+        block_scalar,
+        long_command,
+        *(project_dir / ".github").rglob("*.yml"),
+    ]
+    before = {path: path.read_text() for path in yaml_files}
 
+    flake = (project_dir / "flake.nix").read_text()
+    args = re.search(r'entry = "\$\{pkgs\.prettier\}/bin/prettier (.*?)"', flake)
+    assert args is not None
+    subprocess.run(
+        ["npx", "--yes", "prettier@3.10.3", *args[1].split(), *map(str, yaml_files)],
+        cwd=project_dir,
+        check=True,
+    )
+
+    assert {path: path.read_text() for path in yaml_files} == before
+
+
+def test_yamllint_rejects_only_invalid_yaml(copie, base_answers, tmp_path):
+    result = copie.copy(extra_answers=base_answers)
+    assert result.exception is None and result.project_dir is not None
+
+    flake = (result.project_dir / "flake.nix").read_text()
+    config = re.search(r'settings\.configData = "(.*?)"', flake)
+    assert config is not None
+
+    def is_valid(content: str) -> bool:
+        path = tmp_path / "sample.yml"
+        path.write_text(content)
+        command = ["uvx", "--no-build", "yamllint@1.38.0", "--config-data", config[1], str(path)]
+        return subprocess.run(command).returncode == 0
+
+    assert is_valid("a:   !Ref x\n---\nb: !!python/name:foo.bar\n")
+    assert not is_valid("a: [1, 2\nb: 3\n")
+    assert not is_valid("a: 1\na: 2\n")
+    assert not is_valid("a: *missing\n")
+    assert not is_valid("<<: {a: 1}\n<<: {b: 1}\n")
+
+
+def test_commitizen_branch_checks_only_unpublished_commits(copie, base_answers, tmp_path):
+    result = copie.copy(extra_answers=base_answers)
+    assert result.exception is None and result.project_dir is not None
+
+    flake = (result.project_dir / "flake.nix").read_text()
+    # without it the runner skips pushes that leave no files to check
+    assert "always_run = true;" in flake.split("commitizen-branch = {")[1].split("};")[0]
+    script = re.search(
+        r"""writeShellScript "commitizen-branch" ''\n(.*?)\n +''}""", flake, re.DOTALL
+    )
+    assert script is not None
+    hook = (
+        script[1]
+        .replace("${pkgs.commitizen}/bin/cz", "uvx --no-build --from commitizen==4.19.4 cz")
+        .replace("''${", "${")
+    )
+
+    repo = tmp_path / "repo"
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+
+    def git(*args: str) -> str:
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        command = ["git", *identity, "-c", "commit.gpgsign=false", *args]
+        return subprocess.run(
+            command, cwd=repo, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def commit(message: str) -> str:
+        git("commit", "-q", "--allow-empty", "-m", message)
+        return git("rev-parse", "HEAD")
+
+    def hook_passes(to_ref: str, from_ref: str | None = None) -> bool:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PRE_COMMIT_")}
+        env["PRE_COMMIT_TO_REF"] = to_ref
+        if from_ref:
+            env["PRE_COMMIT_FROM_REF"] = from_ref
+        return subprocess.run(["bash", "-c", hook], cwd=repo, env=env).returncode == 0
+
+    git("remote", "add", "origin", str(remote))
+    first = commit("feat: first")
+    assert hook_passes(first)
+    bad = commit("bad message")
+    assert not hook_passes(bad)
+    git("push", "-q", "origin", "main")
+    assert hook_passes(bad, first)
+    assert hook_passes(bad, bad)
+
+    commit("fix: on top of the published bad commit")
+    assert hook_passes(commit("fix: another"), bad)
+
+    git("switch", "-q", "-c", "feature", first)
+    feature = commit("feat: feature")
+    git("push", "-q", "origin", "feature")
+    git("merge", "-q", "--no-edit", "main")
+    merged = git("rev-parse", "HEAD")
+    assert hook_passes(merged, feature)
+    assert not hook_passes(commit("another bad message"), feature)
+    assert not hook_passes("missing-ref")
