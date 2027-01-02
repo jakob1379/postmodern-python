@@ -1,5 +1,6 @@
 {%- set ecosystems = ["uv", "github-actions"]
     + (["docker"] if include_dockerfile else []) -%}
+---
 version: 2
 updates:
   # cooldown: don't adopt a release the day it lands. Most poisoned packages are

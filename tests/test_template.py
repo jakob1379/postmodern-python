@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -563,6 +565,7 @@ def test_yamlfix_leaves_yaml_unchanged(copie, base_answers):
     project_dir = result.project_dir
     compose = project_dir / "docker-compose.yml"
     compose.write_text(
+        "---\n"
         "services:\n"
         "  app:\n"
         "    image: app\n"
@@ -574,7 +577,16 @@ def test_yamlfix_leaves_yaml_unchanged(copie, base_answers):
         "volumes:\n"
         "  states:\n"
     )
-    yaml_files = [compose, *(project_dir / ".github").rglob("*.yml")]
+    multi_document = project_dir / "manifests.yml"
+    multi_document.write_text("---\na: 1\n---\nb: 2\n")
+    top_level_list = project_dir / "playbook.yml"
+    top_level_list.write_text("---\n- hosts: all\n  tasks: []\n- hosts: db\n  tasks: []\n")
+    yaml_files = [
+        compose,
+        multi_document,
+        top_level_list,
+        *(project_dir / ".github").rglob("*.yml"),
+    ]
     before = {path: path.read_text() for path in yaml_files}
 
     subprocess.run(
@@ -584,3 +596,56 @@ def test_yamlfix_leaves_yaml_unchanged(copie, base_answers):
     )
 
     assert {path: path.read_text() for path in yaml_files} == before
+
+
+def test_commitizen_branch_checks_only_unpublished_commits(copie, base_answers, tmp_path):
+    result = copie.copy(extra_answers=base_answers)
+    assert result.exception is None and result.project_dir is not None
+
+    flake = (result.project_dir / "flake.nix").read_text()
+    entry = re.search(r"entry = ''(.*cz check.*) '';", flake)
+    assert entry is not None
+    hook = shlex.split(
+        entry[1]
+        .replace("${pkgs.bash}/bin/bash", "bash")
+        .replace("${pkgs.commitizen}/bin/cz", "uvx --from commitizen==4.19.4 cz")
+        .replace("''${", "${")
+    )
+
+    repo = tmp_path / "repo"
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+
+    def git(*args: str) -> str:
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        command = ["git", *identity, "-c", "commit.gpgsign=false", *args]
+        return subprocess.run(
+            command, cwd=repo, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def commit(message: str) -> str:
+        git("commit", "-q", "--allow-empty", "-m", message)
+        return git("rev-parse", "HEAD")
+
+    def hook_passes(to_ref: str, from_ref: str | None = None) -> bool:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PRE_COMMIT_")}
+        env["PRE_COMMIT_TO_REF"] = to_ref
+        if from_ref:
+            env["PRE_COMMIT_FROM_REF"] = from_ref
+        return subprocess.run(hook, cwd=repo, env=env).returncode == 0
+
+    git("remote", "add", "origin", str(remote))
+    first = commit("feat: first")
+    assert hook_passes(first)
+    assert not hook_passes(commit("bad message"))
+    git("push", "-q", "origin", "main")
+
+    git("switch", "-q", "-c", "feature", first)
+    feature = commit("feat: feature")
+    git("push", "-q", "origin", "feature")
+    git("merge", "-q", "--no-edit", "main")
+    merged = git("rev-parse", "HEAD")
+    assert hook_passes(merged, feature)
+    assert not hook_passes(commit("another bad message"), feature)
+    assert not hook_passes("missing-ref")
