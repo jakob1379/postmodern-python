@@ -74,14 +74,7 @@ def test_default_project_smoke(copie, base_answers):
     scripts = config["project"]["scripts"]
     assert scripts[module] == f"{module}.hello:main"
     assert config["project"]["requires-python"] == ">=3.13"
-    assert config["tool"]["tomlsort"]["sort_first"] == [
-        "project",
-        "build-system",
-        "dependency-groups",
-        "project.scripts",
-    ]
-    assert config["tool"]["tomlsort"]["spaces_indent_inline_array"] == 4
-    assert config["tool"]["tomlsort"]["trailing_comma_inline_array"] is True
+    assert "tomlsort" not in config["tool"]
     assert config["tool"]["deptry"]["known_first_party"] == [module]
     assert config["tool"]["ruff"]["target-version"] == "py313"
     assert config["tool"]["pyrefly"]["python-version"] == "3.13"
@@ -104,6 +97,11 @@ def test_default_project_smoke(copie, base_answers):
     assert "github:cachix/git-hooks.nix" in flake
     assert "${pkgs.betterleaks}/bin/betterleaks" in flake
     assert "gitleaks" not in flake
+    assert "toml-sort" not in flake
+    assert "codespell" not in flake
+    assert "origin/main" not in flake
+    assert r'"^\\.copier-answers\\.yml$"' in flake
+    assert r'"^complexipy-snapshot\\.json$"' in flake
     assert "uv run --locked skylos src tests --strict --format concise" in flake
     # scoped to the skylos block so commitizen-branch's pre-push stage can't
     # satisfy this by accident
@@ -521,6 +519,8 @@ def test_optional_features_combination(
     assert ("git-hooks" in (project_dir / "flake.nix").read_text()) == include_precommit
     assert (project_dir / ".envrc").exists() == include_direnv
 
+    assert not (project_dir / "pyproject.toml").read_text().endswith("\n\n")
+
     # Check dependencies in pyproject.toml
     config = read_pyproject(project_dir / "pyproject.toml")
     dev_group = config["dependency-groups"]["dev"]
@@ -552,3 +552,35 @@ def test_yamlfix_does_not_fold_generated_workflows(copie, base_answers):
         for line in workflow.read_text().splitlines():
             assert len(line) <= line_length, f"{workflow.name}: {line}"
 
+
+def test_yamlfix_leaves_yaml_unchanged(copie, base_answers):
+    answers = dict(base_answers)
+    answers.update({"include_precommit": True, "include_dockerfile": True})
+
+    result = copie.copy(extra_answers=answers)
+    assert result.exception is None and result.project_dir is not None
+
+    project_dir = result.project_dir
+    compose = project_dir / "docker-compose.yml"
+    compose.write_text(
+        "services:\n"
+        "  app:\n"
+        "    image: app\n"
+        "    ports:\n"
+        '      - "2222:22"\n'
+        "    volumes:\n"
+        "      - states:/app/.states\n"
+        "\n"
+        "volumes:\n"
+        "  states:\n"
+    )
+    yaml_files = [compose, *(project_dir / ".github").rglob("*.yml")]
+    before = {path: path.read_text() for path in yaml_files}
+
+    subprocess.run(
+        ["uvx", "yamlfix@1.19.1", *map(str, yaml_files)],
+        cwd=project_dir,
+        check=True,
+    )
+
+    assert {path: path.read_text() for path in yaml_files} == before

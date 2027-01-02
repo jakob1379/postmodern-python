@@ -18,6 +18,7 @@
       # .pre-commit-config.yaml (a store symlink) and installs the git hooks.
       pre-commit = git-hooks.lib.${system}.run {
         src = ./.;
+        excludes = [ "^\\.copier-answers\\.yml$" "^complexipy-snapshot\\.json$" ];
         hooks = {
           # Basic file checks
           check-added-large-files.enable = true;
@@ -60,28 +61,12 @@
             excludes = [ "^docs/.*\\.md$" ];
           };
 
-          # Spell checking
-          codespell = {
-            enable = true;
-            name = "codespell";
-            entry = "${pkgs.codespell}/bin/codespell --write-changes";
-            types = [ "text" ];
-          };
-
           # YAML formatting (stricter than check-yaml)
           yamlfix = {
             enable = true;
             name = "yamlfix";
             entry = "${pkgs.yamlfix}/bin/yamlfix";
             types = [ "yaml" ];
-          };
-
-          # TOML sorting
-          toml-sort = {
-            enable = true;
-            name = "toml-sort";
-            entry = "${pkgs.toml-sort}/bin/toml-sort --in-place";
-            types = [ "toml" ];
           };
 
           # Secret scanning with Betterleaks, the modern successor to Gitleaks
@@ -163,7 +148,7 @@
           commitizen-branch = {
             enable = true;
             name = "commitizen check branch";
-            entry = "${pkgs.commitizen}/bin/cz check --rev-range origin/main..HEAD";
+            entry = ''${pkgs.bash}/bin/bash -c '${pkgs.commitizen}/bin/cz check --rev-range "''${PRE_COMMIT_FROM_REF:+$PRE_COMMIT_FROM_REF..}$PRE_COMMIT_TO_REF"' '';
             pass_filenames = false;
             stages = [ "pre-push" ];
           };
