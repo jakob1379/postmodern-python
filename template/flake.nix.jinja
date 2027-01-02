@@ -148,9 +148,22 @@
           commitizen-branch = {
             enable = true;
             name = "commitizen check branch";
-            # Commits no remote has yet. One at a time: `cz check` takes a single
-            # revision range, and fails on an empty one.
-            entry = ''${pkgs.bash}/bin/bash -c 'set -o pipefail; git rev-list "''${PRE_COMMIT_FROM_REF:+$PRE_COMMIT_FROM_REF..}''${PRE_COMMIT_TO_REF:-HEAD}" --not --remotes | xargs -I{} ${pkgs.commitizen}/bin/cz check --rev-range "{}^!"' '';
+            # Check only commits that no remote has yet. `cz check` takes a single
+            # range, so check commits one by one when the range also holds
+            # published ones, as after merging the main branch.
+            entry = "${pkgs.writeShellScript "commitizen-branch" ''
+              set -eo pipefail
+              range="''${PRE_COMMIT_FROM_REF:+$PRE_COMMIT_FROM_REF..}''${PRE_COMMIT_TO_REF:-HEAD}"
+              all=$(git rev-list "$range")
+              new=$(git rev-list "$range" --not --remotes)
+              if [ -z "$new" ]; then
+                exit 0
+              elif [ "$new" = "$all" ]; then
+                ${pkgs.commitizen}/bin/cz check --rev-range "$range"
+              else
+                echo "$new" | xargs -P4 -I{} ${pkgs.commitizen}/bin/cz check --rev-range "{}^!"
+              fi
+            ''}";
             pass_filenames = false;
             stages = [ "pre-push" ];
           };

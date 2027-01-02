@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -603,11 +602,12 @@ def test_commitizen_branch_checks_only_unpublished_commits(copie, base_answers, 
     assert result.exception is None and result.project_dir is not None
 
     flake = (result.project_dir / "flake.nix").read_text()
-    entry = re.search(r"entry = ''(.*cz check.*) '';", flake)
-    assert entry is not None
-    hook = shlex.split(
-        entry[1]
-        .replace("${pkgs.bash}/bin/bash", "bash")
+    script = re.search(
+        r"""writeShellScript "commitizen-branch" ''\n(.*?)\n +''}""", flake, re.DOTALL
+    )
+    assert script is not None
+    hook = (
+        script[1]
         .replace("${pkgs.commitizen}/bin/cz", "uvx --from commitizen==4.19.4 cz")
         .replace("''${", "${")
     )
@@ -633,13 +633,14 @@ def test_commitizen_branch_checks_only_unpublished_commits(copie, base_answers, 
         env["PRE_COMMIT_TO_REF"] = to_ref
         if from_ref:
             env["PRE_COMMIT_FROM_REF"] = from_ref
-        return subprocess.run(hook, cwd=repo, env=env).returncode == 0
+        return subprocess.run(["bash", "-c", hook], cwd=repo, env=env).returncode == 0
 
     git("remote", "add", "origin", str(remote))
     first = commit("feat: first")
     assert hook_passes(first)
     assert not hook_passes(commit("bad message"))
     git("push", "-q", "origin", "main")
+    assert hook_passes("main", first)
 
     git("switch", "-q", "-c", "feature", first)
     feature = commit("feat: feature")
